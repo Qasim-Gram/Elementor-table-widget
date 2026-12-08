@@ -1,0 +1,840 @@
+<?php
+
+/**
+ * Custom Table Widget for Elementor (snippet version)
+ * Paste into the "Code Snippets" plugin (Run everywhere) or the child theme's functions.php.
+ * Safe by design: does nothing unless Elementor 3.5+ is active.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	return;
+}
+
+/* ---------- 1. Styles (inline, no extra files needed) ---------- */
+add_action( 'elementor/frontend/after_register_styles', function () {
+	if ( wp_style_is( 'ect-table', 'registered' ) ) {
+		return;
+	}
+	wp_register_style( 'ect-table', false, [], '1.0.0' );
+	wp_add_inline_style( 'ect-table', <<<'ECTCSS'
+.ect-table-wrap {
+	width: 100%;
+	overflow-x: auto;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	border: 1px solid #dfe5f2;
+	border-radius: 6px;
+}
+.ect-table {
+	width: 100%;
+	margin: 0;
+	border-collapse: collapse;
+	border-spacing: 0;
+	table-layout: auto;
+}
+.ect-table.ect-fixed {
+	table-layout: fixed;
+}
+.ect-table th,
+.ect-table td {
+	padding: 15px 22px;
+	text-align: left;
+	vertical-align: middle;
+	line-height: 1.4;
+	border: 1px solid #dfe5f2;
+	overflow-wrap: anywhere;
+}
+.ect-table thead th {
+	background-color: #0b0f33;
+	color: #ffffff;
+	font-weight: 600;
+	border-color: #0b0f33;
+}
+.ect-table tbody td,
+.ect-table tbody th {
+	background-color: #f4f7ff;
+	color: #0b0f33;
+}
+.ect-table tbody tr > :first-child {
+	font-weight: 700;
+}
+.ect-table tr > :first-child { border-left: 0; }
+.ect-table tr > :last-child { border-right: 0; }
+.ect-table thead tr:first-child > * { border-top: 0; }
+.ect-table tbody tr:last-child > * { border-bottom: 0; }
+.ect-table caption {
+	padding: 10px;
+}
+.ect-sticky-head thead th {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+}
+.ect-table .ect-icon {
+	display: inline-flex;
+	vertical-align: middle;
+	margin-right: 6px;
+}
+.ect-table .ect-icon svg {
+	width: 1em;
+	height: 1em;
+	fill: currentColor;
+}
+.ect-table a {
+	color: inherit;
+}
+ECTCSS
+	);
+} );
+
+/* ---------- 2. Register the widget ---------- */
+add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
+
+	// Safety checks – bail quietly if anything is missing.
+	if ( ! defined( 'ELEMENTOR_VERSION' ) || version_compare( ELEMENTOR_VERSION, '3.5.0', '<' ) ) {
+		return;
+	}
+	if ( ! class_exists( '\Elementor\Widget_Base' ) || ! is_object( $widgets_manager ) ) {
+		return;
+	}
+
+	// Declare the class only once, and only after Elementor is loaded.
+	if ( ! class_exists( 'ECT_Snippet_Table_Widget', false ) ) {
+
+	class ECT_Snippet_Table_Widget extends \Elementor\Widget_Base {
+
+		public function get_name() {
+			return 'ect-snippet-table';
+		}
+
+		public function get_title() {
+			return esc_html__( 'Custom Table', 'ect' );
+		}
+
+		public function get_icon() {
+			return 'eicon-table';
+		}
+
+		public function get_categories() {
+			return [ 'general' ];
+		}
+
+		public function get_keywords() {
+			return [ 'table', 'rows', 'columns', 'pricing', 'compare', 'data' ];
+		}
+
+		public function get_style_depends() {
+			return [ 'ect-table' ];
+		}
+
+		/* ------------------------------------------------------------------ */
+		/* CONTROLS                                                            */
+		/* ------------------------------------------------------------------ */
+		protected function register_controls() {
+			$this->register_content_controls();
+			$this->register_settings_controls();
+			$this->register_style_controls();
+		}
+
+		/* ---------------------------- CONTENT ----------------------------- */
+		private function register_content_controls() {
+
+			/* ---- Header (columns) ---- */
+			$this->start_controls_section( 'section_header', [
+				'label' => esc_html__( 'Table Header (Columns)', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_CONTENT,
+			] );
+
+			$this->add_control( 'show_header', [
+				'label'        => esc_html__( 'Show Header', 'ect' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => 'yes',
+				'default'      => 'yes',
+			] );
+
+			$h = new \Elementor\Repeater();
+
+			$h->add_control( 'text', [
+				'label'       => esc_html__( 'Text', 'ect' ),
+				'type'        => \Elementor\Controls_Manager::TEXTAREA,
+				'rows'        => 2,
+				'default'     => esc_html__( 'Column', 'ect' ),
+				'label_block' => true,
+			] );
+
+			$h->add_control( 'colspan', [
+				'label'   => esc_html__( 'Column Span', 'ect' ),
+				'type'    => \Elementor\Controls_Manager::NUMBER,
+				'min'     => 1,
+				'max'     => 20,
+				'default' => 1,
+			] );
+
+			$h->add_responsive_control( 'width', [
+				'label'      => esc_html__( 'Column Width (empty = automatic)', 'ect' ),
+				'type'       => \Elementor\Controls_Manager::SLIDER,
+				'size_units' => [ '%', 'px' ],
+				'range'      => [
+					'%'  => [ 'min' => 5, 'max' => 100 ],
+					'px' => [ 'min' => 40, 'max' => 800 ],
+				],
+				'selectors'  => [ '{{WRAPPER}} th{{CURRENT_ITEM}}, {{WRAPPER}} col{{CURRENT_ITEM}}' => 'width: {{SIZE}}{{UNIT}};' ],
+			] );
+
+			$this->add_control( 'header_items', [
+				'label'       => esc_html__( 'Columns', 'ect' ),
+				'type'        => \Elementor\Controls_Manager::REPEATER,
+				'fields'      => $h->get_controls(),
+				'default'     => [
+					[ 'text' => esc_html__( 'Column 1', 'ect' ) ],
+					[ 'text' => esc_html__( 'Column 2', 'ect' ) ],
+					[ 'text' => esc_html__( 'Column 3', 'ect' ) ],
+				],
+				'title_field' => '{{{ text }}}',
+				'condition'   => [ 'show_header' => 'yes' ],
+			] );
+
+			$this->end_controls_section();
+
+			/* ---- Body: ONE item = ONE row (kept light so the editor opens fast) ---- */
+			$this->start_controls_section( 'section_rows', [
+				'label' => esc_html__( 'Table Body (Rows)', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_CONTENT,
+			] );
+
+			$this->add_control( 'rows_note', [
+				'type'            => \Elementor\Controls_Manager::RAW_HTML,
+				'raw'             => esc_html__( 'Each item is ONE table row. Fill one box per column (HTML allowed). Turn on "More columns" for columns 4 to 8. For a link, icon or column/row span on a single cell, use the "Cell Options" section. All colors and alignment are in the Style tab.', 'ect' ),
+				'content_classes' => 'elementor-descriptor',
+			] );
+
+			$r        = new \Elementor\Repeater();
+			$max_cols = 8;
+
+			for ( $n = 1; $n <= $max_cols; $n++ ) {
+
+				$r->add_control( 'cell_' . $n, [
+					'label'       => sprintf( esc_html__( 'Column %d', 'ect' ), $n ),
+					'type'        => \Elementor\Controls_Manager::TEXTAREA,
+					'rows'        => 2,
+					'label_block' => true,
+					'condition'   => ( $n > 3 ) ? [ 'more_cells' => 'yes' ] : [],
+				] );
+
+				// The "More columns" switch sits right after column 3.
+				if ( 3 === $n ) {
+					$r->add_control( 'more_cells', [
+						'label'        => esc_html__( 'More columns (4 to 8)', 'ect' ),
+						'type'         => \Elementor\Controls_Manager::SWITCHER,
+						'return_value' => 'yes',
+					] );
+				}
+			}
+
+			$default_rows = [];
+			for ( $i = 1; $i <= 3; $i++ ) {
+				$default_rows[] = [
+					'cell_1' => "Row $i - Column 1",
+					'cell_2' => "Row $i - Column 2",
+					'cell_3' => "Row $i - Column 3",
+				];
+			}
+
+			$this->add_control( 'table_rows', [
+				'label'       => esc_html__( 'Rows', 'ect' ),
+				'type'        => \Elementor\Controls_Manager::REPEATER,
+				'fields'      => $r->get_controls(),
+				'default'     => $default_rows,
+				'title_field' => '{{ cell_1 }} | {{ cell_2 }} | {{ cell_3 }}',
+				'button_text' => esc_html__( 'Add Row', 'ect' ),
+			] );
+
+			$this->end_controls_section();
+
+			/* ---- Optional: special options for single cells (empty by default = no cost) ---- */
+			$this->start_controls_section( 'section_cell_options', [
+				'label' => esc_html__( 'Cell Options (optional)', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_CONTENT,
+			] );
+
+			$this->add_control( 'cell_options_note', [
+				'type'            => \Elementor\Controls_Manager::RAW_HTML,
+				'raw'             => esc_html__( 'Only for special cells. Row 0 = header row, Row 1 = first body row. Column 1 = first column. Column/row span is for body cells only.', 'ect' ),
+				'content_classes' => 'elementor-descriptor',
+			] );
+
+			$o = new \Elementor\Repeater();
+
+			$o->add_control( 'row', [
+				'label'   => esc_html__( 'Row number (0 = header)', 'ect' ),
+				'type'    => \Elementor\Controls_Manager::NUMBER,
+				'min'     => 0,
+				'default' => 1,
+			] );
+
+			$o->add_control( 'col', [
+				'label'   => esc_html__( 'Column number', 'ect' ),
+				'type'    => \Elementor\Controls_Manager::NUMBER,
+				'min'     => 1,
+				'max'     => 8,
+				'default' => 1,
+			] );
+
+			$o->add_control( 'link', [
+				'label' => esc_html__( 'Link', 'ect' ),
+				'type'  => \Elementor\Controls_Manager::URL,
+			] );
+
+			$o->add_control( 'icon', [
+				'label' => esc_html__( 'Icon', 'ect' ),
+				'type'  => \Elementor\Controls_Manager::ICONS,
+			] );
+
+			$o->add_control( 'colspan', [
+				'label'   => esc_html__( 'Column Span', 'ect' ),
+				'type'    => \Elementor\Controls_Manager::NUMBER,
+				'min'     => 1,
+				'max'     => 20,
+				'default' => 1,
+			] );
+
+			$o->add_control( 'rowspan', [
+				'label'   => esc_html__( 'Row Span', 'ect' ),
+				'type'    => \Elementor\Controls_Manager::NUMBER,
+				'min'     => 1,
+				'max'     => 50,
+				'default' => 1,
+			] );
+
+			$o->add_control( 'css_class', [
+				'label' => esc_html__( 'Custom CSS Class', 'ect' ),
+				'type'  => \Elementor\Controls_Manager::TEXT,
+			] );
+
+			$this->add_control( 'cell_overrides', [
+				'label'       => esc_html__( 'Special Cells', 'ect' ),
+				'type'        => \Elementor\Controls_Manager::REPEATER,
+				'fields'      => $o->get_controls(),
+				'default'     => [],
+				'title_field' => 'Row {{ row }} / Column {{ col }}',
+				'button_text' => esc_html__( 'Add Cell Option', 'ect' ),
+			] );
+
+			$this->end_controls_section();
+
+			/* ---- Caption ---- */
+			$this->start_controls_section( 'section_caption', [
+				'label' => esc_html__( 'Caption', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_CONTENT,
+			] );
+
+			$this->add_control( 'caption', [
+				'label'       => esc_html__( 'Caption Text', 'ect' ),
+				'type'        => \Elementor\Controls_Manager::TEXT,
+				'dynamic'     => [ 'active' => true ],
+				'label_block' => true,
+			] );
+
+			$this->add_control( 'caption_side', [
+				'label'     => esc_html__( 'Position', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::SELECT,
+				'default'   => 'top',
+				'options'   => [
+					'top'    => esc_html__( 'Top', 'ect' ),
+					'bottom' => esc_html__( 'Bottom', 'ect' ),
+				],
+				'selectors' => [ '{{WRAPPER}} .ect-table caption' => 'caption-side: {{VALUE}};' ],
+				'condition' => [ 'caption!' => '' ],
+			] );
+
+			$this->end_controls_section();
+		}
+
+		/* ---------------------------- SETTINGS ---------------------------- */
+		private function register_settings_controls() {
+			$this->start_controls_section( 'section_settings', [
+				'label' => esc_html__( 'Table Settings', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_CONTENT,
+			] );
+
+			$this->add_control( 'striped', [
+				'label'        => esc_html__( 'Striped Rows', 'ect' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => 'yes',
+				'default'      => '',
+			] );
+
+			$this->add_control( 'hover', [
+				'label'        => esc_html__( 'Row Hover Effect', 'ect' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => 'yes',
+				'default'      => '',
+			] );
+
+			$this->add_control( 'sticky_header', [
+				'label'        => esc_html__( 'Sticky Header', 'ect' ),
+				'description'  => esc_html__( 'Requires a Max Height (Style tab → Table).', 'ect' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => 'yes',
+				'condition'    => [ 'show_header' => 'yes' ],
+			] );
+
+			$this->add_control( 'table_layout', [
+				'label'     => esc_html__( 'Table Layout', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::SELECT,
+				'default'   => '',
+				'options'   => [
+					''      => esc_html__( 'Automatic (fixed when column widths are set)', 'ect' ),
+					'auto'  => esc_html__( 'Auto', 'ect' ),
+					'fixed' => esc_html__( 'Fixed (equal columns)', 'ect' ),
+				],
+				'selectors' => [ '{{WRAPPER}} .ect-table' => 'table-layout: {{VALUE}};' ],
+			] );
+
+			$this->add_control( 'html_tag_id', [
+				'label'       => esc_html__( 'Table CSS ID', 'ect' ),
+				'type'        => \Elementor\Controls_Manager::TEXT,
+				'description' => esc_html__( 'Optional – useful for custom CSS/JS.', 'ect' ),
+			] );
+
+			$this->end_controls_section();
+		}
+
+		/* ----------------------------- STYLE ------------------------------ */
+		private function register_style_controls() {
+
+			/* ---- Table ---- */
+			$this->start_controls_section( 'style_table', [
+				'label' => esc_html__( 'Table', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_STYLE,
+			] );
+
+			$this->add_responsive_control( 'table_width', [
+				'label'      => esc_html__( 'Width', 'ect' ),
+				'type'       => \Elementor\Controls_Manager::SLIDER,
+				'size_units' => [ '%', 'px', 'vw' ],
+				'range'      => [ '%' => [ 'min' => 10, 'max' => 100 ], 'px' => [ 'min' => 200, 'max' => 2000 ] ],
+				'selectors'  => [ '{{WRAPPER}} .ect-table-wrap' => 'width: {{SIZE}}{{UNIT}};' ],
+			] );
+
+			$this->add_responsive_control( 'table_min_width', [
+				'label'       => esc_html__( 'Min Table Width (enables horizontal scroll)', 'ect' ),
+				'type'        => \Elementor\Controls_Manager::SLIDER,
+				'size_units'  => [ 'px' ],
+				'range'       => [ 'px' => [ 'min' => 0, 'max' => 1500 ] ],
+				'selectors'   => [ '{{WRAPPER}} .ect-table' => 'min-width: {{SIZE}}{{UNIT}};' ],
+			] );
+
+			$this->add_responsive_control( 'table_max_height', [
+				'label'      => esc_html__( 'Max Height', 'ect' ),
+				'type'       => \Elementor\Controls_Manager::SLIDER,
+				'size_units' => [ 'px', 'vh' ],
+				'range'      => [ 'px' => [ 'min' => 100, 'max' => 1200 ] ],
+				'selectors'  => [ '{{WRAPPER}} .ect-table-wrap' => 'max-height: {{SIZE}}{{UNIT}};' ],
+			] );
+
+			$this->add_responsive_control( 'table_align', [
+				'label'     => esc_html__( 'Table Alignment', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::CHOOSE,
+				'options'   => [
+					'0 auto 0 0' => [ 'title' => esc_html__( 'Left', 'ect' ), 'icon' => 'eicon-h-align-left' ],
+					'0 auto'     => [ 'title' => esc_html__( 'Center', 'ect' ), 'icon' => 'eicon-h-align-center' ],
+					'0 0 0 auto' => [ 'title' => esc_html__( 'Right', 'ect' ), 'icon' => 'eicon-h-align-right' ],
+				],
+				'selectors' => [ '{{WRAPPER}} .ect-table-wrap' => 'margin: {{VALUE}};' ],
+			] );
+
+			$this->add_group_control( \Elementor\Group_Control_Border::get_type(), [
+				'name'     => 'wrap_border',
+				'selector' => '{{WRAPPER}} .ect-table-wrap',
+			] );
+
+			$this->add_responsive_control( 'wrap_radius', [
+				'label'      => esc_html__( 'Border Radius', 'ect' ),
+				'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+				'size_units' => [ 'px', '%' ],
+				'selectors'  => [ '{{WRAPPER}} .ect-table-wrap' => 'border-radius: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ],
+			] );
+
+			$this->add_group_control( \Elementor\Group_Control_Box_Shadow::get_type(), [
+				'name'     => 'wrap_shadow',
+				'selector' => '{{WRAPPER}} .ect-table-wrap',
+			] );
+
+			$this->end_controls_section();
+
+			/* ---- Cell borders ---- */
+			$this->start_controls_section( 'style_borders', [
+				'label' => esc_html__( 'Cell Borders', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_STYLE,
+			] );
+
+			$this->add_group_control( \Elementor\Group_Control_Border::get_type(), [
+				'name'     => 'cell_border',
+				'selector' => '{{WRAPPER}} .ect-table th, {{WRAPPER}} .ect-table td',
+			] );
+
+			$this->end_controls_section();
+
+			/* ---- Header ---- */
+			$this->start_controls_section( 'style_header', [
+				'label'     => esc_html__( 'Header', 'ect' ),
+				'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+				'condition' => [ 'show_header' => 'yes' ],
+			] );
+
+			$this->add_group_control( \Elementor\Group_Control_Typography::get_type(), [
+				'name'     => 'header_typo',
+				'selector' => '{{WRAPPER}} .ect-table thead th',
+			] );
+
+			$this->add_control( 'header_color', [
+				'default'   => '#ffffff',
+				'label'     => esc_html__( 'Text Color', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'selectors' => [ '{{WRAPPER}} .ect-table thead th' => 'color: {{VALUE}};' ],
+			] );
+
+			$this->add_control( 'header_bg', [
+				'label'     => esc_html__( 'Background', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'default'   => '#0b0f33',
+				'selectors' => [ '{{WRAPPER}} .ect-table thead th' => 'background-color: {{VALUE}};' ],
+			] );
+
+			$this->add_responsive_control( 'header_align', [
+				'label'     => esc_html__( 'Alignment', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::CHOOSE,
+				'options'   => $this->align_options(),
+				'selectors' => [ '{{WRAPPER}} .ect-table thead th' => 'text-align: {{VALUE}};' ],
+			] );
+
+			$this->add_responsive_control( 'header_padding', [
+				'label'      => esc_html__( 'Padding', 'ect' ),
+				'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+				'size_units' => [ 'px', 'em', '%' ],
+				'default'    => [ 'top' => 15, 'right' => 22, 'bottom' => 15, 'left' => 22, 'unit' => 'px', 'isLinked' => false ],
+				'selectors'  => [ '{{WRAPPER}} .ect-table thead th' => 'padding: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ],
+			] );
+
+			$this->end_controls_section();
+
+			/* ---- Body ---- */
+			$this->start_controls_section( 'style_body', [
+				'label' => esc_html__( 'Body', 'ect' ),
+				'tab'   => \Elementor\Controls_Manager::TAB_STYLE,
+			] );
+
+			$this->add_group_control( \Elementor\Group_Control_Typography::get_type(), [
+				'name'     => 'body_typo',
+				'selector' => '{{WRAPPER}} .ect-table tbody td, {{WRAPPER}} .ect-table tbody th',
+			] );
+
+			$this->add_control( 'body_color', [
+				'default'   => '#0b0f33',
+				'label'     => esc_html__( 'Text Color', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'selectors' => [ '{{WRAPPER}} .ect-table tbody td, {{WRAPPER}} .ect-table tbody th' => 'color: {{VALUE}};' ],
+			] );
+
+			$this->add_control( 'body_bg', [
+				'label'     => esc_html__( 'Background', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'default'   => '#f4f7ff',
+				'selectors' => [ '{{WRAPPER}} .ect-table tbody td, {{WRAPPER}} .ect-table tbody th' => 'background-color: {{VALUE}};' ],
+			] );
+
+			$this->add_control( 'stripe_bg', [
+				'label'     => esc_html__( 'Striped Row Background', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'default'   => '#eaf0fd',
+				'selectors' => [ '{{WRAPPER}} .ect-striped tbody tr:nth-child(even) > td, {{WRAPPER}} .ect-striped tbody tr:nth-child(even) > th' => 'background-color: {{VALUE}};' ],
+				'condition' => [ 'striped' => 'yes' ],
+			] );
+
+			$this->add_control( 'hover_bg', [
+				'label'     => esc_html__( 'Row Hover Background', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'default'   => '#e4ebfb',
+				'selectors' => [ '{{WRAPPER}} .ect-hover tbody tr:hover > td, {{WRAPPER}} .ect-hover tbody tr:hover > th' => 'background-color: {{VALUE}};' ],
+				'condition' => [ 'hover' => 'yes' ],
+			] );
+
+			$this->add_control( 'hover_color', [
+				'label'     => esc_html__( 'Row Hover Text Color', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'selectors' => [ '{{WRAPPER}} .ect-hover tbody tr:hover > td, {{WRAPPER}} .ect-hover tbody tr:hover > th' => 'color: {{VALUE}};' ],
+				'condition' => [ 'hover' => 'yes' ],
+			] );
+
+			$this->add_control( 'first_col_bold', [
+				'label'        => esc_html__( 'First Column Bold', 'ect' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => '700',
+				'default'      => '700',
+				'selectors'    => [ '{{WRAPPER}} .ect-table tbody tr > :first-child' => 'font-weight: {{VALUE}};' ],
+			] );
+
+			$this->add_responsive_control( 'body_align', [
+				'label'     => esc_html__( 'Alignment', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::CHOOSE,
+				'options'   => $this->align_options(),
+				'selectors' => [ '{{WRAPPER}} .ect-table tbody td, {{WRAPPER}} .ect-table tbody th' => 'text-align: {{VALUE}};' ],
+			] );
+
+			$this->add_responsive_control( 'body_padding', [
+				'label'      => esc_html__( 'Cell Padding', 'ect' ),
+				'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+				'size_units' => [ 'px', 'em', '%' ],
+				'default'    => [ 'top' => 15, 'right' => 22, 'bottom' => 15, 'left' => 22, 'unit' => 'px', 'isLinked' => false ],
+				'selectors'  => [ '{{WRAPPER}} .ect-table tbody td, {{WRAPPER}} .ect-table tbody th' => 'padding: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ],
+			] );
+
+			$this->end_controls_section();
+
+			/* ---- Caption ---- */
+			$this->start_controls_section( 'style_caption', [
+				'label'     => esc_html__( 'Caption', 'ect' ),
+				'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+				'condition' => [ 'caption!' => '' ],
+			] );
+
+			$this->add_group_control( \Elementor\Group_Control_Typography::get_type(), [
+				'name'     => 'caption_typo',
+				'selector' => '{{WRAPPER}} .ect-table caption',
+			] );
+
+			$this->add_control( 'caption_color', [
+				'label'     => esc_html__( 'Color', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::COLOR,
+				'selectors' => [ '{{WRAPPER}} .ect-table caption' => 'color: {{VALUE}};' ],
+			] );
+
+			$this->add_responsive_control( 'caption_align', [
+				'label'     => esc_html__( 'Alignment', 'ect' ),
+				'type'      => \Elementor\Controls_Manager::CHOOSE,
+				'options'   => $this->align_options(),
+				'selectors' => [ '{{WRAPPER}} .ect-table caption' => 'text-align: {{VALUE}};' ],
+			] );
+
+			$this->end_controls_section();
+		}
+
+		/* ------------------------------------------------------------------ */
+		/* HELPERS                                                             */
+		/* ------------------------------------------------------------------ */
+		private function align_options() {
+			return [
+				'left'    => [ 'title' => esc_html__( 'Left', 'ect' ), 'icon' => 'eicon-text-align-left' ],
+				'center'  => [ 'title' => esc_html__( 'Center', 'ect' ), 'icon' => 'eicon-text-align-center' ],
+				'right'   => [ 'title' => esc_html__( 'Right', 'ect' ), 'icon' => 'eicon-text-align-right' ],
+				'justify' => [ 'title' => esc_html__( 'Justify', 'ect' ), 'icon' => 'eicon-text-align-justify' ],
+			];
+		}
+
+		private function render_icon_html( $icon ) {
+			if ( empty( $icon['value'] ) ) {
+				return '';
+			}
+			ob_start();
+			echo '<span class="ect-icon">';
+			\Elementor\Icons_Manager::render_icon( $icon, [ 'aria-hidden' => 'true' ] );
+			echo '</span>';
+			return ob_get_clean();
+		}
+
+		private function cell_inner( $key, $content, $icon, $link ) {
+			$html = $this->render_icon_html( $icon ) . wp_kses_post( $content );
+
+			if ( ! empty( $link['url'] ) ) {
+				$this->add_link_attributes( $key . '_link', $link );
+				$html = '<a ' . $this->get_render_attribute_string( $key . '_link' ) . '>' . $html . '</a>';
+			}
+			return $html;
+		}
+
+		/* ------------------------------------------------------------------ */
+		/* FRONT-END RENDER                                                    */
+		/* ------------------------------------------------------------------ */
+		protected function render() {
+			$s = $this->get_settings_for_display();
+
+			// Special-cell options, indexed by "row-column" (row 0 = header).
+			$ov = [];
+			if ( ! empty( $s['cell_overrides'] ) && is_array( $s['cell_overrides'] ) ) {
+				foreach ( $s['cell_overrides'] as $ov_item ) {
+					if ( isset( $ov_item['row'], $ov_item['col'] ) ) {
+						$ov[ (int) $ov_item['row'] . '-' . (int) $ov_item['col'] ] = $ov_item;
+					}
+				}
+			}
+
+			$table_classes = [ 'ect-table' ];
+
+			// Column widths set? -> fixed layout so widths are respected exactly.
+			$has_widths = false;
+			if ( 'yes' === $s['show_header'] && ! empty( $s['header_items'] ) ) {
+				foreach ( $s['header_items'] as $h_item ) {
+					if ( ! empty( $h_item['width']['size'] ) || ! empty( $h_item['width_tablet']['size'] ) || ! empty( $h_item['width_mobile']['size'] ) ) {
+						$has_widths = true;
+						break;
+					}
+				}
+			}
+			if ( $has_widths ) {
+				$table_classes[] = 'ect-fixed';
+			}
+			if ( 'yes' === $s['striped'] ) {
+				$table_classes[] = 'ect-striped';
+			}
+			if ( 'yes' === $s['hover'] ) {
+				$table_classes[] = 'ect-hover';
+			}
+			if ( 'yes' === $s['sticky_header'] && 'yes' === $s['show_header'] ) {
+				$table_classes[] = 'ect-sticky-head';
+			}
+
+			$this->add_render_attribute( 'table', 'class', $table_classes );
+			if ( ! empty( $s['html_tag_id'] ) ) {
+				$this->add_render_attribute( 'table', 'id', sanitize_html_class( $s['html_tag_id'] ) );
+			}
+
+			echo '<div class="ect-table-wrap">';
+			echo '<table ' . $this->get_render_attribute_string( 'table' ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+
+			if ( ! empty( $s['caption'] ) ) {
+				echo '<caption>' . esc_html( $s['caption'] ) . '</caption>';
+			}
+
+			if ( $has_widths ) {
+				echo '<colgroup>';
+				foreach ( $s['header_items'] as $h_col ) {
+					$span = max( 1, (int) $h_col['colspan'] );
+					echo '<col class="elementor-repeater-item-' . esc_attr( $h_col['_id'] ) . '"' . ( $span > 1 ? ' span="' . $span . '"' : '' ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+				}
+				echo '</colgroup>';
+			}
+
+			/* ---------- THEAD ---------- */
+			if ( 'yes' === $s['show_header'] && ! empty( $s['header_items'] ) ) {
+				echo '<thead><tr>';
+				foreach ( $s['header_items'] as $i => $h ) {
+					$key = 'th_' . $i;
+					$o   = isset( $ov[ '0-' . ( $i + 1 ) ] ) ? $ov[ '0-' . ( $i + 1 ) ] : [];
+					$this->add_render_attribute( $key, [
+						'class' => [
+							'ect-th',
+							'elementor-repeater-item-' . $h['_id'],
+							$o ? 'ect-ov elementor-repeater-item-' . $o['_id'] : '',
+							isset( $o['css_class'] ) ? $o['css_class'] : '',
+						],
+						'scope' => 'col',
+					] );
+					if ( (int) $h['colspan'] > 1 ) {
+						$this->add_render_attribute( $key, 'colspan', (int) $h['colspan'] );
+					}
+					echo '<th ' . $this->get_render_attribute_string( $key ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+					echo $this->cell_inner( $key, nl2br( $h['text'] ), isset( $o['icon'] ) ? $o['icon'] : [], isset( $o['link'] ) && is_array( $o['link'] ) ? $o['link'] : [] ); // phpcs:ignore WordPress.Security.EscapeOutput
+					echo '</th>';
+				}
+				echo '</tr></thead>';
+			}
+
+			/* ---------- TBODY ---------- */
+			echo '<tbody>';
+			if ( ! empty( $s['table_rows'] ) ) {
+
+				$max_cols = 8;
+
+				// Number of header columns (used to pad short rows).
+				$head_cols = 0;
+				if ( 'yes' === $s['show_header'] && ! empty( $s['header_items'] ) ) {
+					foreach ( $s['header_items'] as $h_item ) {
+						$head_cols += max( 1, (int) $h_item['colspan'] );
+					}
+				}
+
+				// If any body cell uses rowspan, do not auto-pad (it would break the grid).
+				$any_rowspan = false;
+				foreach ( $ov as $ov_key => $ov_item ) {
+					if ( (int) $ov_item['row'] >= 1 && ! empty( $ov_item['rowspan'] ) && (int) $ov_item['rowspan'] > 1 ) {
+						$any_rowspan = true;
+					}
+				}
+
+				foreach ( $s['table_rows'] as $ri => $row ) {
+
+					$rkey = 'rrow_' . $ri;
+					$this->add_render_attribute( $rkey, 'class', [
+						'ect-tr',
+						'elementor-repeater-item-' . ( isset( $row['_id'] ) ? $row['_id'] : $ri ),
+					] );
+
+					$more = ( isset( $row['more_cells'] ) && 'yes' === $row['more_cells'] );
+					$last = 0;
+					for ( $n = 1; $n <= $max_cols; $n++ ) {
+						if ( $n > 3 && ! $more ) {
+							break;
+						}
+						if ( isset( $row[ 'cell_' . $n ] ) && '' !== trim( (string) $row[ 'cell_' . $n ] ) ) {
+							$last = $n;
+						}
+					}
+
+					echo '<tr ' . $this->get_render_attribute_string( $rkey ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+
+					$used = 0;
+					for ( $n = 1; $n <= max( 1, $last ); $n++ ) {
+						$ckey    = 'rcell_' . $ri . '_' . $n;
+						$o       = isset( $ov[ ( $ri + 1 ) . '-' . $n ] ) ? $ov[ ( $ri + 1 ) . '-' . $n ] : [];
+						$colspan = isset( $o['colspan'] ) ? max( 1, (int) $o['colspan'] ) : 1;
+						$rowspan = isset( $o['rowspan'] ) ? max( 1, (int) $o['rowspan'] ) : 1;
+						$link    = ( isset( $o['link'] ) && is_array( $o['link'] ) ) ? $o['link'] : [];
+						$icon    = isset( $o['icon'] ) ? $o['icon'] : [];
+						$content = isset( $row[ 'cell_' . $n ] ) ? $row[ 'cell_' . $n ] : '';
+
+						$this->add_render_attribute( $ckey, 'class', [
+							'ect-td',
+							'ect-cell-' . $n,
+							$o ? 'ect-ov elementor-repeater-item-' . $o['_id'] : '',
+							isset( $o['css_class'] ) ? $o['css_class'] : '',
+						] );
+						if ( $colspan > 1 ) {
+							$this->add_render_attribute( $ckey, 'colspan', $colspan );
+						}
+						if ( $rowspan > 1 ) {
+							$this->add_render_attribute( $ckey, 'rowspan', $rowspan );
+						}
+
+						echo '<td ' . $this->get_render_attribute_string( $ckey ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+						echo $this->cell_inner( $ckey, $content, $icon, $link ); // phpcs:ignore WordPress.Security.EscapeOutput
+						echo '</td>';
+
+						$used += $colspan;
+					}
+
+					// Pad short rows so the row background/borders stay complete.
+					if ( ! $any_rowspan ) {
+						for ( $pad = $used; $pad < $head_cols; $pad++ ) {
+							echo '<td class="ect-td ect-pad"></td>';
+						}
+					}
+
+					echo '</tr>';
+				}
+			}
+
+			echo '</tbody></table></div>';
+		}
+	}
+
+	}
+
+	try {
+		$widgets_manager->register( new ECT_Snippet_Table_Widget() );
+	} catch ( \Throwable $e ) {
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			error_log( 'Custom Table widget: ' . $e->getMessage() );
+		}
+	}
+} );
